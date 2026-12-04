@@ -32,6 +32,8 @@
     return r.status === 204 ? null : r.json().catch(() => null);
   }
 
+  // "S1 E2 · Name", leaving out numbers Jellyfin doesn't have (specials, unnumbered episodes)
+  const episode = (it) => (it.ParentIndexNumber != null ? 'S' + it.ParentIndexNumber + ' ' : '') + (it.IndexNumber != null ? 'E' + it.IndexNumber + ' · ' : '') + it.Name;
   const q = (o) => Object.entries(o).map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
   const streamUrl = (id, msId) => auth.server + '/Videos/' + id + '/stream?' + q({ static: true, mediaSourceId: msId, api_key: auth.token });
   const imgUrl = (it) => auth.server + '/Items/' + it.Id + '/Images/Primary?' + q({ maxHeight: 360, quality: 80, tag: it.ImageTags.Primary, api_key: auth.token });
@@ -94,7 +96,7 @@
     name.textContent = it.Type === 'Episode' && it.SeriesName ? it.SeriesName : it.Name;
     if (it.Type === 'Episode' || it.ProductionYear) {
       const sub = document.createElement('span'); sub.className = 'sub';
-      sub.textContent = it.Type === 'Episode' ? (it.ParentIndexNumber != null ? 'S' + it.ParentIndexNumber + ' ' : '') + (it.IndexNumber != null ? 'E' + it.IndexNumber + ' · ' : '') + it.Name : it.ProductionYear;
+      sub.textContent = it.Type === 'Episode' ? episode(it) : it.ProductionYear;
       name.appendChild(sub);
     }
     c.append(art, name);
@@ -166,9 +168,7 @@
       const dur = full.RunTimeTicks ? full.RunTimeTicks / TICKS : 0;
       const session = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
       el.jf.hidden = true;
-      const title = full.Type === 'Episode' && full.SeriesName
-        ? full.SeriesName + ' · ' + (full.ParentIndexNumber != null ? 'S' + full.ParentIndexNumber + ':E' + full.IndexNumber + ' ' : '') + full.Name
-        : full.Name;
+      const title = full.Type === 'Episode' && full.SeriesName ? full.SeriesName + ' · ' + episode(full) : full.Name;
       await window.cvplayer.open(src, true, start > 5 && (!dur || start < dur - 30) ? start : 0, title);
       if (!window.cvplayer.S.loaded) { el.jf.hidden = false; el.splash.hidden = true; el.browse.hidden = false; el.msg.textContent = document.getElementById('error').textContent; return; }
       current = { id: it.Id, session, msId: ms.Id };

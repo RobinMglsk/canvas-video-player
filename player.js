@@ -8,8 +8,9 @@ const g2d = canvas.getContext('2d', { alpha: false });
 const ui = {
   splash: $('splash'), error: $('error'), controls: $('controls'), seek: $('seek'), play: $('play'),
   cur: $('cur'), rem: $('rem'), title: $('title'), mute: $('mute'), vol: $('vol'), fs: $('fs'), spinner: $('spinner'), bigplay: $('bigplay'),
-  stage: $('stage'),
+  stage: $('stage'), heading: document.querySelector('#splash h1'),
 };
+const HEADING = ui.heading.textContent;
 
 const us = (s) => Math.round(s * 1e6);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -317,7 +318,8 @@ let dragging = false, lastSeekAt = 0, idleTimer = 0;
 
 function updateTime(now, force) {
   ui.cur.textContent = fmt(now); ui.rem.textContent = '-' + fmt(Math.ceil(S.dur - now));
-  if ((force || !dragging) && S.dur) { ui.seek.value = Math.round((now / S.dur) * 1000); fill(ui.seek); }
+  const v = S.dur ? Math.round((now / S.dur) * 1000) : 0;
+  if ((force || !dragging) && +ui.seek.value !== v) { ui.seek.value = v; fill(ui.seek); }
 }
 const fill = (r) => r.style.setProperty('--p', ((r.value - r.min) / (r.max - r.min)) * 100 + '%');
 
@@ -379,8 +381,7 @@ async function open(src, autoplay, startAt = 0, title = '') {
   // The AudioContext is created synchronously from the user's gesture where possible.
   teardown();
   ui.error.textContent = '';
-  const h1 = ui.splash.querySelector('h1'), h1Text = h1.textContent;
-  h1.textContent = 'Loading…';
+  ui.heading.textContent = 'Loading…';
   ui.title.textContent = title || src.name || '';
   try {
     const { mp4, info } = await demux(src);
@@ -433,7 +434,7 @@ async function open(src, autoplay, startAt = 0, title = '') {
     }
     syncUi(); showControls();
   } catch (e) { fail(e); }
-  finally { h1.textContent = h1Text; }
+  finally { ui.heading.textContent = HEADING; }
 }
 
 // ---------------------------------------------------------------- wiring

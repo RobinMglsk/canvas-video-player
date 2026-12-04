@@ -53,10 +53,10 @@ button, input { font: inherit; color: inherit; }
 #splash .hint { margin: 0; color: var(--dim); font-size: 14px; max-width: 40em; }
 
 /* ---------- player overlay */
-#controls { position: absolute; inset: 0; pointer-events: none; transition: opacity .3s; }
+#controls { position: absolute; inset: 0; pointer-events: none; transition: opacity .3s, visibility 0s; }
 #controls > * { pointer-events: auto; }
-#controls.idle { opacity: 0; }
-#controls.idle > * { pointer-events: none; }
+/* visibility (after the fade) makes the hidden controls untappable, children included */
+#controls.idle { opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s; }
 .stage-idle { cursor: none; }
 
 #controls .top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 16px;

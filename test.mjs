@@ -17,4 +17,17 @@ await p.waitForTimeout(3500); console.log('end', await st());
 await p.click('#screen'); await p.waitForTimeout(800); console.log('replay', await st());
 // pixel check: canvas not blank
 console.log('nonblack', await p.evaluate(() => { const c = document.getElementById('screen'); const d = c.getContext('2d').getImageData(0,0,c.width,c.height).data; let s=0; for (let i=0;i<d.length;i+=4*97) s+=d[i]+d[i+1]+d[i+2]; return s; }));
+// touch controls (#1): title, ±10s skip, hidden controls must not take taps
+const check = (name, ok, got) => { console.log((ok ? 'ok   ' : 'FAIL ') + name, got); if (!ok) process.exitCode = 1; };
+await p.goto('http://localhost:8080/?src=/media/test.mp4');
+await p.waitForFunction(() => cvplayer.S.loaded, null, { timeout: 15000 });
+check('title from url', await p.textContent('#title') === 'test.mp4', await p.textContent('#title'));
+await p.evaluate(() => cvplayer.seek(5)); await p.waitForTimeout(300);
+await p.click('#fwd'); await p.waitForTimeout(300);
+let t = await p.evaluate(() => cvplayer.clockNow()); check('forward 10s', Math.abs(t - 15) < 0.6, t);
+await p.click('#back'); await p.click('#back'); await p.waitForTimeout(300);
+t = await p.evaluate(() => cvplayer.clockNow()); check('back 10s clamps at 0', t < 0.6, t);
+await p.click('#play'); await p.waitForTimeout(3600);
+const hit = await p.evaluate(() => { const r = document.getElementById('open').getBoundingClientRect(); const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el.closest('button')?.id || el.id; });
+check('hidden close button not tappable', hit !== 'open', hit);
 await b.close();
