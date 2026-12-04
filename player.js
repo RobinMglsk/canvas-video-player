@@ -319,7 +319,7 @@ let dragging = false, lastSeekAt = 0, idleTimer = 0;
 function updateTime(now, force) {
   ui.cur.textContent = fmt(now); ui.rem.textContent = '-' + fmt(Math.ceil(S.dur - now));
   const v = S.dur ? Math.round((now / S.dur) * 1000) : 0;
-  if ((force || !dragging) && +ui.seek.value !== v) { ui.seek.value = v; fill(ui.seek); }
+  if (force || (!dragging && +ui.seek.value !== v)) { ui.seek.value = v; fill(ui.seek); }
 }
 const fill = (r) => r.style.setProperty('--p', ((r.value - r.min) / (r.max - r.min)) * 100 + '%');
 
@@ -451,6 +451,11 @@ $('back').addEventListener('click', () => seek(clockNow() - 10));
 $('fwd').addEventListener('click', () => seek(clockNow() + 10));
 // any touch on the bar keeps it visible
 ui.controls.addEventListener('pointerdown', showControls);
+// A tap on hidden controls only reveals them: the browser aims the tap's click after pointerdown
+// has made them visible again, so without this the tap would hit whatever button is underneath.
+let wakeTap = false;
+ui.stage.addEventListener('pointerdown', () => { wakeTap = ui.controls.classList.contains('idle'); }, true);
+ui.controls.addEventListener('click', (e) => { if (wakeTap) { e.stopPropagation(); e.preventDefault(); } wakeTap = false; }, true);
 canvas.addEventListener('click', () => { showControls(); togglePlay(); });
 ui.bigplay.addEventListener('click', togglePlay);
 ui.mute.addEventListener('click', () => setVolume(volume, !muted));

@@ -23,7 +23,7 @@ button, input { font: inherit; color: inherit; }
   background: var(--s3); border: 0; border-radius: 999px; cursor: pointer; font-size: 18px; font-weight: 600; white-space: nowrap;
   touch-action: manipulation; transition: background .15s, transform .1s; }
 .btn:active { background: var(--s4); transform: scale(.97); }
-.btn.primary { background: var(--accent); }
+.btn.primary { background: var(--accent); color: #fff; }
 .btn.primary:active { background: var(--accent-2); }
 .btn.round { width: 56px; padding: 0; font-size: 24px; }
 :focus { outline: none; }
