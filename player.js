@@ -7,7 +7,7 @@ const canvas = $('screen');
 const g2d = canvas.getContext('2d', { alpha: false });
 const ui = {
   splash: $('splash'), error: $('error'), controls: $('controls'), seek: $('seek'), play: $('play'),
-  time: $('time'), mute: $('mute'), vol: $('vol'), fs: $('fs'), spinner: $('spinner'), bigplay: $('bigplay'),
+  cur: $('cur'), rem: $('rem'), title: $('title'), mute: $('mute'), vol: $('vol'), fs: $('fs'), spinner: $('spinner'), bigplay: $('bigplay'),
   stage: $('stage'),
 };
 
@@ -21,7 +21,7 @@ const fmt = (s) => {
 
 // ---------------------------------------------------------------- sources
 class BlobSource {
-  constructor(blob) { this.blob = blob; this.size = blob.size; }
+  constructor(blob) { this.blob = blob; this.size = blob.size; this.name = blob.name || ''; }
   read(off, len) { return this.blob.slice(off, off + len).arrayBuffer(); }
 }
 
@@ -47,6 +47,12 @@ class RangeSource {
 }
 
 async function sourceFromUrl(url) {
+  const src = await openUrl(url);
+  try { src.name = decodeURIComponent(new URL(url, location.href).pathname.split('/').pop()); } catch (_) {}
+  return src;
+}
+
+async function openUrl(url) {
   const r = await fetch(url, { headers: { Range: 'bytes=0-0' } });
   if (!r.ok) throw new Error('HTTP ' + r.status + ' while fetching the video');
   if (r.status === 206) {
@@ -309,13 +315,14 @@ function tick() {
 // ---------------------------------------------------------------- UI
 let dragging = false, lastSeekAt = 0, idleTimer = 0;
 
-function updateTime(now) {
-  ui.time.textContent = fmt(now) + ' / ' + fmt(S.dur);
-  if (!dragging && S.dur) ui.seek.value = Math.round((now / S.dur) * 1000);
+function updateTime(now, force) {
+  ui.cur.textContent = fmt(now); ui.rem.textContent = '-' + fmt(Math.ceil(S.dur - now));
+  if ((force || !dragging) && S.dur) { ui.seek.value = Math.round((now / S.dur) * 1000); fill(ui.seek); }
 }
+const fill = (r) => r.style.setProperty('--p', ((r.value - r.min) / (r.max - r.min)) * 100 + '%');
 
 function syncUi() {
-  ui.play.textContent = S.playing ? '❚❚' : '▶';
+  ui.play.classList.toggle('alt', S.playing);
   ui.spinner.hidden = !(S.loaded && S.playing && S.holding);
   ui.bigplay.hidden = !(S.loaded && !S.playing);
 }
@@ -342,8 +349,9 @@ function togglePlay() {
 function setVolume(v, m) {
   volume = v; muted = m;
   if (gain) gain.gain.value = muted ? 0 : volume;
-  ui.mute.textContent = muted || volume === 0 ? '🔇' : '🔊';
-  ui.vol.value = volume;
+  ui.mute.classList.toggle('alt', muted || volume === 0);
+  ui.vol.value = volume; fill(ui.vol);
+  if (muted) ui.vol.style.setProperty('--p', '0%');
 }
 
 function showSplash(msg) {
@@ -367,11 +375,13 @@ function teardown() {
 }
 
 // ---------------------------------------------------------------- loading
-async function open(src, autoplay, startAt = 0) {
+async function open(src, autoplay, startAt = 0, title = '') {
   // The AudioContext is created synchronously from the user's gesture where possible.
   teardown();
   ui.error.textContent = '';
-  ui.splash.querySelector('h1').textContent = 'Loading…';
+  const h1 = ui.splash.querySelector('h1'), h1Text = h1.textContent;
+  h1.textContent = 'Loading…';
+  ui.title.textContent = title || src.name || '';
   try {
     const { mp4, info } = await demux(src);
     const vt = info.videoTracks[0], at = info.audioTracks[0];
@@ -423,7 +433,7 @@ async function open(src, autoplay, startAt = 0) {
     }
     syncUi(); showControls();
   } catch (e) { fail(e); }
-  finally { ui.splash.querySelector('h1').textContent = 'Canvas Player'; }
+  finally { h1.textContent = h1Text; }
 }
 
 // ---------------------------------------------------------------- wiring
@@ -436,6 +446,10 @@ $('urlform').addEventListener('submit', async (e) => {
 const hooks = {}; // jellyfin.js plugs in here
 $('open').addEventListener('click', () => { if (hooks.eject) hooks.eject(); else { teardown(); showSplash(); } });
 ui.play.addEventListener('click', togglePlay);
+$('back').addEventListener('click', () => seek(clockNow() - 10));
+$('fwd').addEventListener('click', () => seek(clockNow() + 10));
+// any touch on the bar keeps it visible
+ui.controls.addEventListener('pointerdown', showControls);
 canvas.addEventListener('click', () => { showControls(); togglePlay(); });
 ui.bigplay.addEventListener('click', togglePlay);
 ui.mute.addEventListener('click', () => setVolume(volume, !muted));
@@ -450,7 +464,7 @@ if (ui.stage.requestFullscreen || ui.stage.webkitRequestFullscreen) {
 ui.seek.addEventListener('input', () => {
   dragging = true;
   const t = (ui.seek.value / 1000) * S.dur;
-  ui.time.textContent = fmt(t) + ' / ' + fmt(S.dur);
+  updateTime(t, true);
   if (performance.now() - lastSeekAt > 120) { lastSeekAt = performance.now(); seek(t); }
 });
 ui.seek.addEventListener('change', () => { dragging = false; seek((ui.seek.value / 1000) * S.dur); });

@@ -166,7 +166,10 @@
       const dur = full.RunTimeTicks ? full.RunTimeTicks / TICKS : 0;
       const session = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
       el.jf.hidden = true;
-      await window.cvplayer.open(src, true, start > 5 && (!dur || start < dur - 30) ? start : 0);
+      const title = full.Type === 'Episode' && full.SeriesName
+        ? full.SeriesName + ' · ' + (full.ParentIndexNumber != null ? 'S' + full.ParentIndexNumber + ':E' + full.IndexNumber + ' ' : '') + full.Name
+        : full.Name;
+      await window.cvplayer.open(src, true, start > 5 && (!dur || start < dur - 30) ? start : 0, title);
       if (!window.cvplayer.S.loaded) { el.jf.hidden = false; el.splash.hidden = true; el.browse.hidden = false; el.msg.textContent = document.getElementById('error').textContent; return; }
       current = { id: it.Id, session, msId: ms.Id };
       report('Playing');
