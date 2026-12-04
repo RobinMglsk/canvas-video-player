@@ -1,0 +1,7 @@
+.claude
+node_modules
+server.js
+mock-jellyfin.mjs
+test*.mjs
+*.md
+media

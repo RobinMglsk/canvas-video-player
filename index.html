@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canvas Player</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+  <canvas id="screen" width="1280" height="720"></canvas>
+
+  <div id="splash">
+    <h1>Canvas Player</h1>
+    <p>Frames are decoded with WebCodecs and painted on a &lt;canvas&gt;. No &lt;video&gt; element.</p>
+    <div class="row">
+      <label class="btn" for="file">Open file</label>
+      <input id="file" type="file" accept="video/mp4,video/quicktime,.mp4,.m4v,.mov" hidden>
+    </div>
+    <div class="row"><button id="jfopen" class="btn" type="button">Jellyfin</button></div>
+    <form id="urlform" class="row">
+      <input id="url" type="url" placeholder="https://…/video.mp4" autocomplete="off">
+      <button class="btn" type="submit">Play URL</button>
+    </form>
+    <p class="hint">MP4 / MOV with H.264, HEVC, VP9 or AV1 video and AAC or Opus audio. Drop a file anywhere.</p>
+    <p id="error" role="alert"></p>
+  </div>
+
+  <div id="jf" hidden>
+    <form id="jflogin" hidden>
+      <h2>Jellyfin</h2>
+      <input id="jfserver" type="url" placeholder="https://jellyfin.example.com" autocomplete="url" required>
+      <input id="jfuser" placeholder="Username" autocomplete="username" required>
+      <input id="jfpass" type="password" placeholder="Password" autocomplete="current-password">
+      <div class="row"><button class="btn" type="submit">Sign in</button><button class="btn" type="button" id="jfcancel">Back</button></div>
+      <p id="jferr" role="alert"></p>
+    </form>
+    <div id="jfbrowse" hidden>
+      <header><button class="btn" id="jfback">‹ Back</button><h2 id="jftitle"></h2><span class="grow"></span>
+        <button class="btn" id="jfhome">Home</button><button class="btn" id="jflogout">Sign out</button><button class="btn" id="jfclose">Close</button></header>
+      <div id="jfgrid"></div>
+      <p id="jfmsg" role="alert"></p>
+    </div>
+  </div>
+
+  <div id="spinner" hidden></div>
+  <div id="bigplay" hidden>▶</div>
+
+  <div id="controls" hidden>
+    <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek">
+    <div class="bar">
+      <button id="play" class="icon" aria-label="Play/Pause">▶</button>
+      <span id="time">0:00 / 0:00</span>
+      <span class="grow"></span>
+      <button id="mute" class="icon" aria-label="Mute">🔊</button>
+      <input id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+      <button id="fs" class="icon" aria-label="Fullscreen">⛶</button>
+      <button id="open" class="icon" aria-label="Open another">⏏</button>
+    </div>
+  </div>
+</div>
+<script src="vendor/mp4box.all.min.js"></script>
+<script src="player.js"></script>
+<script src="jellyfin.js"></script>
+</body>
+</html>

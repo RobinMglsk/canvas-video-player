@@ -1,0 +1,24 @@
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/usr/bin/chromium', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+p.on('pageerror', e => console.log('pageerror:', e.message));
+await p.goto('http://localhost:8080/');
+await p.click('#jfopen');
+await p.fill('#jfserver', 'http://localhost:8096'); await p.fill('#jfuser', 'robin'); await p.fill('#jfpass', 'bad');
+await p.click('#jflogin button[type=submit]'); await p.waitForTimeout(500); console.log('bad login:', await p.textContent('#jferr'));
+await p.fill('#jfpass', 'pw'); await p.click('#jflogin button[type=submit]');
+await p.waitForSelector('.card'); console.log('home:', await p.textContent('#jftitle'), '|', (await p.$$eval('.card .name', n => n.map(x => x.textContent))).join(', '));
+await p.screenshot({ path: '/workspace/media/jf-home.png' });
+await p.click('.card >> nth=1'); await p.waitForTimeout(500); console.log('folder:', await p.textContent('#jftitle'), (await p.$$eval('.card .name', n => n.map(x => x.textContent))));
+await p.click('.card >> text=Matroska'); await p.waitForTimeout(500); console.log('mkv msg:', await p.textContent('#jfmsg'));
+await p.click('.card >> text=Test Movie');
+await p.waitForFunction(() => cvplayer.S.loaded, null, { timeout: 10000 });
+await p.waitForTimeout(1500);
+console.log('playing', await p.evaluate(() => ({ t: cvplayer.clockNow(), playing: cvplayer.S.playing, hold: cvplayer.S.holding })));
+await p.screenshot({ path: '/workspace/media/jf-play.png' });
+await p.click('#open'); await p.waitForTimeout(400);
+console.log('back to list:', await p.isVisible('#jfbrowse'), await p.textContent('#jftitle'));
+console.log((await (await fetch('http://localhost:8096/__log')).json()).filter(l => l.includes('Sessions')).join(' | '));
+// persisted login
+await p.reload(); await p.click('#jfopen'); await p.waitForSelector('.card'); console.log('persisted login ok');
+await b.close();
