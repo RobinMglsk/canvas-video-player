@@ -456,7 +456,48 @@ ui.controls.addEventListener('pointerdown', showControls);
 let wakeTap = false;
 ui.stage.addEventListener('pointerdown', () => { wakeTap = ui.controls.classList.contains('idle'); }, true);
 ui.controls.addEventListener('click', (e) => { if (wakeTap) { e.stopPropagation(); e.preventDefault(); } wakeTap = false; }, true);
-canvas.addEventListener('click', () => { showControls(); togglePlay(); });
+
+// ---- canvas gestures. Touch: single tap shows/hides the controls, double-tap on the left/right third
+// skips 10 s, double-tap in the middle toggles fullscreen. Mouse: click plays/pauses, same double-click zones.
+// A press only counts as a tap when it is short, barely moves and isn't cancelled (scrolling/pinching).
+const TAP_MOVE = 12, TAP_MAX_MS = 500, DOUBLE_MS = 300;
+let tapDown = null, lastTap = null, tapTimer = 0, skipTimer = 0;
+function hideControls() { clearTimeout(idleTimer); ui.controls.classList.add('idle'); ui.stage.classList.add('stage-idle'); }
+function toggleFullscreen() { if (!ui.fs.hidden) ui.fs.click(); }
+function flashSkip(dir) {
+  const el = $('skipflash'); el.textContent = dir < 0 ? '\u221210 s' : '+10 s';
+  el.className = dir < 0 ? 'left show' : 'right show';
+  clearTimeout(skipTimer); skipTimer = setTimeout(() => { el.className = ''; }, 600);
+}
+function singleTap(mouse) { if (!S.loaded) return; if (mouse) { showControls(); togglePlay(); } else if (ui.controls.classList.contains('idle')) showControls(); else hideControls(); }
+function doubleTap(x, rect) {
+  if (!S.loaded) return;
+  const f = (x - rect.left) / rect.width;
+  if (f < 1 / 3) { seek(clockNow() - 10); flashSkip(-1); showControls(); }
+  else if (f > 2 / 3) { seek(clockNow() + 10); flashSkip(1); showControls(); }
+  else toggleFullscreen();
+}
+canvas.addEventListener('pointerdown', (e) => {
+  if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) { tapDown = null; return; }
+  tapDown = { x: e.clientX, y: e.clientY, t: performance.now() };
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (tapDown && Math.hypot(e.clientX - tapDown.x, e.clientY - tapDown.y) > TAP_MOVE) tapDown = null;
+});
+['pointercancel', 'pointerleave'].forEach((ev) => canvas.addEventListener(ev, () => { tapDown = null; }));
+canvas.addEventListener('pointerup', (e) => {
+  const d = tapDown; tapDown = null;
+  if (!d || performance.now() - d.t > TAP_MAX_MS) { lastTap = null; return; }
+  const mouse = e.pointerType === 'mouse', rect = canvas.getBoundingClientRect(), now = performance.now();
+  if (lastTap && now - lastTap.t < DOUBLE_MS && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 60) {
+    clearTimeout(tapTimer); lastTap = null; doubleTap(e.clientX, rect);
+    return;
+  }
+  lastTap = { x: e.clientX, y: e.clientY, t: now };
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => { lastTap = null; singleTap(mouse); }, DOUBLE_MS);
+});
+canvas.addEventListener('dblclick', (e) => e.preventDefault());
 ui.bigplay.addEventListener('click', togglePlay);
 ui.mute.addEventListener('click', () => setVolume(volume, !muted));
 ui.vol.addEventListener('input', () => setVolume(+ui.vol.value, false));
@@ -491,7 +532,8 @@ document.addEventListener('keydown', (e) => {
   else return;
   e.preventDefault(); showControls();
 });
-['mousemove', 'touchstart', 'pointerdown'].forEach((ev) => ui.stage.addEventListener(ev, showControls, { passive: true }));
+// hovering a mouse wakes the controls; touch is handled by the canvas gestures above (a tap must be able to hide them)
+ui.stage.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') showControls(); }, { passive: true });
 
 ['dragover', 'drop'].forEach((ev) => document.addEventListener(ev, (e) => {
   e.preventDefault();

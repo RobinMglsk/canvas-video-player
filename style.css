@@ -158,3 +158,9 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; bord
   #jfbrowse header .btn { padding: 0 16px; }
   #jfgrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; }
 }
+
+/* double-tap skip feedback */
+#screen { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+#skipflash { position: absolute; top: 50%; transform: translateY(-50%); padding: 18px 26px; border-radius: 999px;
+  background: rgba(0,0,0,.55); font-size: 28px; font-weight: 600; pointer-events: none; opacity: 0; transition: opacity .15s; }
+#skipflash.left { left: 12%; } #skipflash.right { right: 12%; } #skipflash.show { opacity: 1; }
