@@ -541,7 +541,6 @@ canvas.addEventListener('pointerup', (e) => {
   clearTimeout(tapTimer);
   tapTimer = setTimeout(() => { lastTap = null; singleTap(mouse); }, DOUBLE_MS);
 });
-canvas.addEventListener('dblclick', (e) => e.preventDefault());
 ui.bigplay.addEventListener('click', togglePlay);
 ui.mute.addEventListener('click', () => setVolume(volume, !muted));
 ui.vol.addEventListener('input', () => setVolume(+ui.vol.value, false));

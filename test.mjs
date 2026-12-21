@@ -61,5 +61,7 @@ check('swipes do not skip or toggle', Math.abs((await pos()) - before) < 0.8 && 
 await touch('touchStart', 640, 300); await tp.waitForTimeout(700); await touch('touchEnd'); await tp.waitForTimeout(500);
 check('long press does not toggle controls', (await idle()) === idle0, await idle());
 // double-tap middle -> fullscreen request (headless: just ensure no skip)
+await tp.evaluate(() => { window.__fs = 0; document.getElementById('stage').requestFullscreen = () => { window.__fs++; return Promise.resolve(); }; });
 before = await pos(); await dbl(640); check('double-tap middle does not skip', Math.abs((await pos()) - before) < 0.8, await pos());
+check('double-tap middle requests fullscreen', (await tp.evaluate(() => window.__fs)) === 1, await tp.evaluate(() => window.__fs));
 await b.close();
