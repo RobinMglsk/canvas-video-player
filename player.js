@@ -8,10 +8,13 @@ const g2d = canvas.getContext('2d', { alpha: false });
 const ui = {
   splash: $('splash'), error: $('error'), controls: $('controls'), seek: $('seek'), play: $('play'),
   cur: $('cur'), rem: $('rem'), title: $('title'), mute: $('mute'), vol: $('vol'), fs: $('fs'), spinner: $('spinner'), bigplay: $('bigplay'),
+  fault: $('fault'), faultTitle: $('faulttitle'), faultMsg: $('faultmsg'), faultRetry: $('faultretry'), faultClose: $('faultclose'),
   stage: $('stage'), heading: document.querySelector('#splash h1'),
 };
 const HEADING = ui.heading.textContent;
 
+// Errors carry a kind so the overlay can say what went wrong: network | session | codec | other.
+const fault = (msg, kind) => Object.assign(new Error(msg), { kind });
 const us = (s) => Math.round(s * 1e6);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fmt = (s) => {
@@ -36,11 +39,12 @@ class RangeSource {
       try {
         const r = await fetch(this.url, { headers: { Range: `bytes=${off}-${off + len - 1}` } });
         if (r.status === 206) return await r.arrayBuffer();
-        if (r.status < 500) throw new Error('Server stopped honouring Range requests (HTTP ' + r.status + ')');
-        lastErr = new Error('Server error (HTTP ' + r.status + ') while reading the video');
+        if (r.status === 401 || r.status === 403) throw fault('The server no longer allows access to this video (HTTP ' + r.status + '). The sign-in has probably expired.', 'session');
+        if (r.status < 500) throw fault('Server stopped honouring Range requests (HTTP ' + r.status + ')', 'other');
+        lastErr = fault('Server error (HTTP ' + r.status + ') while reading the video', 'network');
       } catch (e) {
         if (!(e instanceof TypeError)) throw e;
-        lastErr = new Error('Lost the connection while reading the video');
+        lastErr = fault('Lost the connection while reading the video', 'network');
       }
     }
     throw lastErr;
@@ -54,8 +58,11 @@ async function sourceFromUrl(url) {
 }
 
 async function openUrl(url) {
-  const r = await fetch(url, { headers: { Range: 'bytes=0-0' } });
-  if (!r.ok) throw new Error('HTTP ' + r.status + ' while fetching the video');
+  let r;
+  try { r = await fetch(url, { headers: { Range: 'bytes=0-0' } }); }
+  catch (e) { throw fault('Cannot reach the server.', 'network'); }
+  if (r.status === 401 || r.status === 403) throw fault('The server refused access to this video (HTTP ' + r.status + '). The sign-in has probably expired.', 'session');
+  if (!r.ok) throw fault('HTTP ' + r.status + ' while fetching the video', r.status >= 500 ? 'network' : 'other');
   if (r.status === 206) {
     const m = /\/(\d+)\s*$/.exec(r.headers.get('Content-Range') || '');
     if (m) return new RangeSource(url, +m[1]);
@@ -303,8 +310,13 @@ function tick() {
         S.emptySince = S.emptySince || performance.now();
         if (performance.now() - S.emptySince > 120) setHolding(true);
       } else S.emptySince = 0;
+      holdSince = 0;
     } else if (frames.length >= 2 || S.videoDone) {
-      S.emptySince = 0; setHolding(false);
+      S.emptySince = 0; holdSince = 0; setHolding(false);
+    } else {
+      // Buffering that never ends (stalled read, decoder that stopped answering): do not spin forever.
+      holdSince = holdSince || performance.now();
+      if (performance.now() - holdSince > 30000) { holdSince = 0; fail(fault('The video stopped loading. Check the connection.', 'network')); return; }
     }
     if (!S.holding && now >= S.dur - 0.001 && (S.videoDone || !vs.length)) {
       S.ended = true; setPlaying(false);
@@ -314,7 +326,7 @@ function tick() {
 }
 
 // ---------------------------------------------------------------- UI
-let dragging = false, lastSeekAt = 0, idleTimer = 0;
+let holdSince = 0, dragging = false, lastSeekAt = 0, idleTimer = 0;
 
 function updateTime(now, force) {
   ui.cur.textContent = fmt(now); ui.rem.textContent = '-' + fmt(Math.ceil(S.dur - now));
@@ -361,11 +373,34 @@ function showSplash(msg) {
   ui.error.textContent = msg || '';
 }
 
-function fail(e) {
-  console.error(e);
-  teardown();
-  showSplash(e && e.message ? e.message : String(e));
+const TITLES = { network: 'Connection lost', session: 'Session expired', codec: 'Can\u2019t play this video', other: 'Playback problem' };
+let ctx = null;          // how to reopen what is playing: { reopen(pos), pos }
+let faulted = false;
+
+function kindOf(e) {
+  if (e && e.kind) return e.kind;
+  if (e instanceof TypeError) return 'network';
+  if (e && (e.name === 'EncodingError' || e.name === 'NotSupportedError')) return 'codec';
+  return 'other';
 }
+
+function fail(e) {
+  if (faulted) return; // several callbacks can report the same breakdown
+  console.error(e);
+  const kind = kindOf(e);
+  const msg = kind === 'network' && e instanceof TypeError ? 'Lost the connection to the server.' : (e && e.message ? e.message : String(e));
+  if (ctx) ctx.pos = S.loaded ? clockNow() : ctx.pos;
+  teardown();
+  if (!ctx) { showSplash(msg); return; }
+  faulted = true;
+  ui.splash.hidden = true; ui.controls.hidden = true; ui.bigplay.hidden = true; ui.spinner.hidden = true;
+  ui.faultTitle.textContent = TITLES[kind];
+  ui.faultMsg.textContent = msg;
+  ui.faultRetry.textContent = kind === 'session' ? 'Sign in again' : 'Try again';
+  ui.fault.hidden = false; ui.faultRetry.focus();
+}
+
+function clearFault() { faulted = false; ui.fault.hidden = true; }
 
 function teardown() {
   S.gen++; S.loaded = false; S.playing = false; S.holding = false;
@@ -377,9 +412,11 @@ function teardown() {
 }
 
 // ---------------------------------------------------------------- loading
-async function open(src, autoplay, startAt = 0, title = '') {
+// reopen(pos) restarts the same video from pos after an error; defaults to reusing the source.
+async function open(src, autoplay, startAt = 0, title = '', reopen = null) {
   // The AudioContext is created synchronously from the user's gesture where possible.
-  teardown();
+  teardown(); clearFault();
+  ctx = { pos: startAt, reopen: reopen || ((pos) => open(src, true, pos, title)) };
   ui.error.textContent = '';
   ui.heading.textContent = 'Loading…';
   ui.title.textContent = title || src.name || '';
@@ -387,7 +424,7 @@ async function open(src, autoplay, startAt = 0, title = '') {
     const { mp4, info } = await demux(src);
     const vt = info.videoTracks[0], at = info.audioTracks[0];
     if (!vt && !at) throw new Error('The file has no playable audio or video track.');
-    if (!window.VideoDecoder) throw new Error('WebCodecs is not available in this browser (it also needs https or localhost).');
+    if (!window.VideoDecoder) throw fault('WebCodecs is not available in this browser (it also needs https or localhost).', 'codec');
     vs = vt ? mp4.getTrackById(vt.id).samples : [];
     as = at ? mp4.getTrackById(at.id).samples : [];
     if ((vt && !vs.length) || (at && !as.length)) throw new Error('Fragmented MP4 files are not supported. Remux with `-movflags +faststart` (not `frag_keyframe`).');
@@ -403,8 +440,8 @@ async function open(src, autoplay, startAt = 0, title = '') {
       const trak = mp4.getTrackById(vt.id);
       vcfg = { codec: vt.codec, codedWidth: vt.video.width, codedHeight: vt.video.height, description: videoDescription(trak), hardwareAcceleration: 'no-preference' };
       const sup = await VideoDecoder.isConfigSupported(vcfg);
-      if (!sup.supported) throw new Error('This browser cannot decode the video codec "' + vt.codec + '".');
-      vdec = new VideoDecoder({ output: onVideoFrame, error: (e) => fail(e) });
+      if (!sup.supported) throw fault('This browser cannot decode the video codec "' + vt.codec + '".', 'codec');
+      vdec = new VideoDecoder({ output: onVideoFrame, error: (e) => fail(fault('The video could not be decoded: ' + (e && e.message || e), 'codec')) });
       vdec.configure(vcfg);
       canvas.width = vt.video.width; canvas.height = vt.video.height;
       g2d.fillStyle = '#000'; g2d.fillRect(0, 0, canvas.width, canvas.height);
@@ -416,7 +453,7 @@ async function open(src, autoplay, startAt = 0, title = '') {
         numberOfChannels: at.audio.channel_count, description: audioDescription(trak) };
       const sup = await AudioDecoder.isConfigSupported(acfg);
       if (sup.supported) {
-        adec = new AudioDecoder({ output: onAudioData, error: (er) => fail(er) });
+        adec = new AudioDecoder({ output: onAudioData, error: (er) => fail(fault('The audio could not be decoded: ' + (er && er.message || er), 'codec')) });
         adec.configure(acfg);
       } else { console.warn('audio codec unsupported, playing without sound', acfg); as = []; }
     }
@@ -445,7 +482,12 @@ $('urlform').addEventListener('submit', async (e) => {
   try { ui.error.textContent = ''; open(await sourceFromUrl(url), true); } catch (er) { fail(er); }
 });
 const hooks = {}; // jellyfin.js plugs in here
-$('open').addEventListener('click', () => { if (hooks.eject) hooks.eject(); else { teardown(); showSplash(); } });
+$('open').addEventListener('click', () => { ctx = null; if (hooks.eject) hooks.eject(); else { teardown(); showSplash(); } });
+ui.faultRetry.addEventListener('click', () => {
+  const c = ctx; clearFault();
+  if (c) Promise.resolve(c.reopen(c.pos)).catch(fail);
+});
+ui.faultClose.addEventListener('click', () => { clearFault(); ctx = null; if (hooks.eject) hooks.eject(); else showSplash(); });
 ui.play.addEventListener('click', togglePlay);
 $('back').addEventListener('click', () => seek(clockNow() - 10));
 $('fwd').addEventListener('click', () => seek(clockNow() + 10));
@@ -507,4 +549,4 @@ syncUi();
 const q = new URLSearchParams(location.search).get('src');
 if (q) sourceFromUrl(q).then((s) => open(s, false)).catch(fail);
 
-window.cvplayer = { hooks, teardown, showSplash, S, open, seek, togglePlay, clockNow, sourceFromUrl, BlobSource, frames: () => frames.length };
+window.cvplayer = { hooks, fail, fault, hasContext: () => !!ctx, teardown, showSplash, S, open, seek, togglePlay, clockNow, sourceFromUrl, BlobSource, frames: () => frames.length };

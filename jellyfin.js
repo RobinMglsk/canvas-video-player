@@ -22,12 +22,17 @@
     (token ? ', Token="' + token + '"' : '');
 
   async function api(path, opts = {}) {
-    const r = await fetch(auth.server + path, {
+    let r;
+    try { r = await fetch(auth.server + path, {
       method: opts.method || 'GET',
       headers: { Authorization: header(auth.token), ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
-    });
-    if (r.status === 401) { signOut(); throw new Error('Session expired, sign in again.'); }
+    }); } catch (e) { throw window.cvplayer.fault('Cannot reach the server.', 'network'); }
+    if (r.status === 401) {
+      // Progress reports must not pull the login screen over a running video: the stream itself will fail if the token is dead.
+      if (!opts.quiet) signOut('Your session expired, sign in again.');
+      throw window.cvplayer.fault('Session expired, sign in again.', 'session');
+    }
     if (!r.ok) throw new Error('Jellyfin answered HTTP ' + r.status);
     return r.status === 204 ? null : r.json().catch(() => null);
   }
@@ -52,8 +57,10 @@
     else { el.server.value = (auth && auth.server) || localStorage.getItem(KEY + '.server') || ''; el.err.textContent = ''; show('login'); }
   }
 
-  function signOut() {
+  function signOut(msg) {
     auth = null; localStorage.removeItem(KEY);
+    window.cvplayer.teardown();
+    el.err.textContent = typeof msg === 'string' ? msg : '';
     show('login');
   }
 
@@ -153,8 +160,9 @@
   }
 
   // ---------------------------------------------------------------- playback
-  async function play(it) {
+  async function play(it, resumeAt) {
     el.msg.textContent = '';
+    stopReporting();
     try {
       const full = await api('/Users/' + auth.userId + '/Items/' + it.Id);
       const ms = (full.MediaSources || [])[0];
@@ -164,17 +172,23 @@
         throw new Error('"' + full.Name + '" is ' + (ms.Container || 'an unknown container') + '. Only MP4/MOV can be direct-played for now.');
       }
       const src = await window.cvplayer.sourceFromUrl(streamUrl(it.Id, ms.Id));
-      const start = full.UserData && full.UserData.PlaybackPositionTicks ? full.UserData.PlaybackPositionTicks / TICKS : 0;
+      const start = resumeAt != null ? resumeAt : full.UserData && full.UserData.PlaybackPositionTicks ? full.UserData.PlaybackPositionTicks / TICKS : 0;
       const dur = full.RunTimeTicks ? full.RunTimeTicks / TICKS : 0;
       const session = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
       el.jf.hidden = true;
       const title = full.Type === 'Episode' && full.SeriesName ? full.SeriesName + ' · ' + episode(full) : full.Name;
-      await window.cvplayer.open(src, true, start > 5 && (!dur || start < dur - 30) ? start : 0, title);
-      if (!window.cvplayer.S.loaded) { el.jf.hidden = false; el.splash.hidden = true; el.browse.hidden = false; el.msg.textContent = document.getElementById('error').textContent; return; }
+      // Retry after an error re-reads the item (fresh token, fresh media source) and resumes where it stopped.
+      await window.cvplayer.open(src, true, resumeAt != null ? start : start > 5 && (!dur || start < dur - 30) ? start : 0, title, (pos) => play(it, pos));
+      if (!window.cvplayer.S.loaded) return; // the player is showing its own error overlay
       current = { id: it.Id, session, msId: ms.Id };
       report('Playing');
       timer = setInterval(() => report('Progress'), 10000);
-    } catch (e) { el.jf.hidden = false; el.msg.textContent = e instanceof TypeError ? 'Cannot reach the server.' : e.message; }
+    } catch (e) {
+      if (!auth) return; // signed out: the login form is showing
+      // Mid-retry or first open: show the problem in the player's overlay, from the browser only before playback began.
+      if (el.jf.hidden && window.cvplayer.hasContext()) { window.cvplayer.fail(e); return; }
+      el.jf.hidden = false; el.msg.textContent = e instanceof TypeError ? 'Cannot reach the server.' : e.message;
+    }
   }
 
   function report(kind) {
@@ -185,7 +199,7 @@
       ItemId: current.id, MediaSourceId: current.msId, PlaySessionId: current.session, PlayMethod: 'DirectPlay',
       PositionTicks: Math.round(window.cvplayer.clockNow() * TICKS), IsPaused: !S.playing, CanSeek: true,
       EventName: S.playing ? 'timeupdate' : 'pause',
-    } }).catch(() => {});
+    }, quiet: true }).catch(() => {});
   }
 
   function stopReporting() {

@@ -23,3 +23,6 @@ SITE_ADDRESS=player.example.com docker compose --profile https up -d   # https v
 ```
 nginx serves the static player and (optionally) /media with Range support. Jellyfin needs no media mount.
 Untested here: the sandbox has no Docker, so these files were written but never built.
+
+## Playback errors
+Unsupported codec, a dropped connection and an expired Jellyfin session each show a full-screen message with **Try again** (or **Sign in again**) and **Back**; the player is torn down so nothing keeps spinning. Retry resumes at the last position. Buffering that makes no progress for 30 s counts as a lost connection. Test: `node test-errors.mjs` (needs `server.js`, `mock-jellyfin.mjs` and a >5 MB `test.mp4` plus an HEVC `weird.mp4`).
