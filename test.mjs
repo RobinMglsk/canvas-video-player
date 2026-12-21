@@ -41,10 +41,12 @@ const idle = () => tp.evaluate(() => document.getElementById('controls').classLi
 const pos = () => tp.evaluate(() => +cvplayer.clockNow().toFixed(2));
 await tp.reload(); await tp.waitForFunction(() => cvplayer.S.loaded, null, { timeout: 15000 });
 await tp.evaluate(() => cvplayer.seek(8)); await tp.waitForTimeout(400);
+await tp.evaluate(() => cvplayer.togglePlay()); await tp.waitForTimeout(300);
 await tp.touchscreen.tap(640, 300); await tp.waitForTimeout(500);
-check('single tap hides visible controls', await idle(), await idle());
+check('single tap hides visible controls (playing)', await idle(), await idle());
 await tp.touchscreen.tap(640, 300); await tp.waitForTimeout(500);
 check('single tap shows hidden controls', !(await idle()), await idle());
+await tp.evaluate(() => cvplayer.togglePlay()); // back to paused for the gesture checks below
 const dbl = async (x) => { await tp.touchscreen.tap(x, 300); await tp.waitForTimeout(80); await tp.touchscreen.tap(x, 300); await tp.waitForTimeout(500); };
 let before = await pos(); await dbl(1100);
 let after = await pos(); check('double-tap right skips +10s', Math.abs(after - before - 10) < 0.8, [before, after]);
@@ -64,4 +66,22 @@ check('long press does not toggle controls', (await idle()) === idle0, await idl
 await tp.evaluate(() => { window.__fs = 0; document.getElementById('stage').requestFullscreen = () => { window.__fs++; return Promise.resolve(); }; });
 before = await pos(); await dbl(640); check('double-tap middle does not skip', Math.abs((await pos()) - before) < 0.8, await pos());
 check('double-tap middle requests fullscreen', (await tp.evaluate(() => window.__fs)) === 1, await tp.evaluate(() => window.__fs));
+// auto-hide (#3): fades after ~3 s while playing, stays up while paused, returns on touch
+{
+  const ap = await b.newPage({ viewport: { width: 1280, height: 720 }, hasTouch: true });
+  await ap.goto('http://localhost:8080/?src=/media/test.mp4');
+  await ap.waitForFunction(() => cvplayer.S.loaded, null, { timeout: 15000 });
+  const hid = () => ap.evaluate(() => document.getElementById('controls').classList.contains('idle'));
+  const cur = () => ap.evaluate(() => getComputedStyle(document.getElementById('stage')).cursor);
+  check('paused: controls shown', !(await hid()));
+  await ap.waitForTimeout(3600); check('paused: still shown after 3.6 s', !(await hid()));
+  await ap.evaluate(() => cvplayer.setPlaying ? cvplayer.setPlaying(true) : document.getElementById('play').click());
+  await ap.waitForTimeout(2000); check('playing: still shown at 2 s', !(await hid()));
+  await ap.waitForTimeout(1900); check('playing: hidden after ~3 s', await hid());
+  check('playing: cursor hidden', (await cur()) === 'none', await cur());
+  await ap.touchscreen.tap(640, 300); await ap.waitForTimeout(350); check('touch brings controls back', !(await hid()));
+  await ap.click('#play'); await ap.waitForTimeout(3600);
+  check('pause keeps controls up', !(await hid()), await ap.evaluate(() => [cvplayer.S.playing, document.getElementById('controls').className]));
+  await ap.touchscreen.tap(640, 300); await ap.waitForTimeout(400); check('tap while paused does not hide', !(await hid()));
+}
 await b.close();

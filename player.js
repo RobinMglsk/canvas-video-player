@@ -181,6 +181,7 @@ function setPlaying(p) {
   S.playing = p;
   applyRunState(was);
   syncUi();
+  if (S.loaded) showControls(); // pause: always visible; play: start the 3 s fade countdown
 }
 function setHolding(h) {
   if (S.holding === h) return;
@@ -344,7 +345,9 @@ function syncUi() {
 function showControls() {
   ui.controls.classList.remove('idle'); ui.stage.classList.remove('stage-idle');
   clearTimeout(idleTimer);
+  if (!S.playing) return; // paused: controls stay up until playback starts
   idleTimer = setTimeout(() => {
+    if (dragging) return showControls(); // never fade while scrubbing
     if (S.playing) { ui.controls.classList.add('idle'); ui.stage.classList.add('stage-idle'); }
   }, 3000);
 }
@@ -506,14 +509,14 @@ ui.controls.addEventListener('click', (e) => { if (wakeTap) { e.stopPropagation(
 // A press only counts as a tap when it is short, barely moves and isn't cancelled (scrolling/pinching).
 const TAP_MOVE = 12, TAP_MAX_MS = 500, DOUBLE_MS = 300;
 let tapDown = null, lastTap = null, tapTimer = 0, skipTimer = 0;
-function hideControls() { clearTimeout(idleTimer); ui.controls.classList.add('idle'); ui.stage.classList.add('stage-idle'); }
+function hideControls() { if (!S.playing) return; clearTimeout(idleTimer); ui.controls.classList.add('idle'); ui.stage.classList.add('stage-idle'); }
 function toggleFullscreen() { if (!ui.fs.hidden) ui.fs.click(); }
 function flashSkip(dir) {
   const el = $('skipflash'); el.textContent = dir < 0 ? '\u221210 s' : '+10 s';
   el.className = dir < 0 ? 'left show' : 'right show';
   clearTimeout(skipTimer); skipTimer = setTimeout(() => { el.className = ''; }, 600);
 }
-function singleTap(mouse) { if (!S.loaded) return; if (mouse) { showControls(); togglePlay(); } else if (ui.controls.classList.contains('idle')) showControls(); else hideControls(); }
+function singleTap(mouse) { if (!S.loaded) return; if (mouse) { showControls(); togglePlay(); } else if (ui.controls.classList.contains('idle') || !S.playing) showControls(); else hideControls(); }
 function doubleTap(x, rect) {
   if (!S.loaded) return;
   const f = (x - rect.left) / rect.width;
