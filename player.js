@@ -389,10 +389,11 @@ function fail(e) {
   console.error(e);
   const kind = kindOf(e);
   const msg = kind === 'network' && e instanceof TypeError ? 'Lost the connection to the server.' : (e && e.message ? e.message : String(e));
-  if (ctx) ctx.pos = S.loaded ? clockNow() : ctx.pos;
+  const c = ctx;
+  if (c && S.loaded) c.pos = clockNow();
   teardown();
-  if (!ctx) { showSplash(msg); return; }
-  faulted = true;
+  if (!c) { showSplash(msg); return; }
+  ctx = c; faulted = true;
   ui.splash.hidden = true; ui.controls.hidden = true; ui.bigplay.hidden = true; ui.spinner.hidden = true;
   ui.faultTitle.textContent = TITLES[kind];
   ui.faultMsg.textContent = msg;
@@ -403,6 +404,7 @@ function fail(e) {
 function clearFault() { faulted = false; ui.fault.hidden = true; }
 
 function teardown() {
+  ctx = null; // a later error (e.g. a bad link) must not offer to retry this video
   S.gen++; S.loaded = false; S.playing = false; S.holding = false;
   stopAudio(); achunks = []; closeFrames();
   for (const d of [vdec, adec]) if (d && d.state !== 'closed') { try { d.close(); } catch (_) {} }

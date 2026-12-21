@@ -65,5 +65,16 @@ async function jfPlay(p) {
   ok(true, 'session: can sign in again');
   await p.close();
 }
+// 4. an error for a different source must not offer to retry the video that played before
+{
+  const p = await newPage();
+  await p.goto('http://localhost:8080/?src=/media/test.mp4');
+  await p.waitForFunction(() => cvplayer.S.loaded);
+  await p.click('#open');
+  await p.fill('#url', 'http://localhost:8080/media/nope.mp4'); await p.click('#urlform button');
+  await p.waitForFunction(() => document.getElementById('error').textContent);
+  ok(!(await vis(p, '#fault')) && await vis(p, '#splash'), 'stale: bad link shows the start-screen error, no retry overlay');
+  await p.close();
+}
 await mode('expire=0&drop=0'); await b.close();
 console.log(fails.length ? fails.length + ' FAILED' : 'all passed'); process.exit(fails.length ? 1 : 0);
